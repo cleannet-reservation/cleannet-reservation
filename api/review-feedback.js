@@ -6,7 +6,7 @@ export default async function handler(req, res) {
   const senderEmail = process.env.SENDER_EMAIL || "cleannet06600@gmail.com";
   if (!brevoKey) return res.status(500).json({ error: "Brevo not configured" });
   const stars = "⭐".repeat(note) + "☆".repeat(5-note);
-  const html = `<div style="font-family:Inter,sans-serif;padding:20px;background:#FEF2F2;border-radius:12px;"><h2>⚠️ Avis négatif reçu</h2><div style="font-size:24px;">${stars}</div><p>Note : <strong>${note}/5</strong></p><blockquote style="background:#fff;padding:16px;border-radius:8px;font-style:italic;">"${feedback}"</blockquote></div>`;
+  const html = `<div style="font-family:Inter,sans-serif;padding:20px;background:#FEF2F2;border-radius:12px;"><h2>⚠️ Avis négatif reçu</h2><div>${stars}</div><p>Note : <strong>${note}/5</strong></p><blockquote style="background:#fff;padding:16px;border-radius:8px;">"${feedback}"</blockquote></div>`;
   try {
     await fetch("https://api.brevo.com/v3/smtp/email", { method: "POST", headers: { "Content-Type": "application/json", "api-key": brevoKey }, body: JSON.stringify({ sender: { name: "CleanNet Avis", email: senderEmail }, to: [{ email: ownerEmail }], subject: `⚠️ Avis négatif ${stars}`, htmlContent: html }) });
     return res.status(200).json({ success: true });

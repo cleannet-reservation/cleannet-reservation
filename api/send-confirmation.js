@@ -23,9 +23,8 @@ export default async function handler(req, res) {
       const smsText = avecAcompte ? `✅ CleanNet06\nRésa confirmée !\n🧹 ${service}\n📅 ${date} à ${creneau?.split(" → ")[0]||creneau}\n📍 ${adresse}\nMerci !` : `📬 CleanNet06\nDemande reçue !\n🧹 ${service}\n📅 ${date} à ${creneau?.split(" → ")[0]||creneau}\nConfirmation sous 24h.`;
       try {
         const smsRes = await fetch("https://api.brevo.com/v3/transactionalSMS/sms", { method: "POST", headers: { "Content-Type": "application/json", "api-key": process.env.BREVO_API_KEY }, body: JSON.stringify({ sender: "CleanNet", recipient: tel, content: smsText, type: "transactional" }) });
-        const smsData = await smsRes.json();
-        console.log("SMS result:", JSON.stringify(smsData));
-      } catch(smsErr) { console.error("SMS error:", smsErr.message); }
+        console.log("SMS result:", JSON.stringify(await smsRes.json()));
+      } catch(e) { console.error("SMS error:", e.message); }
     }
     return res.status(200).json({ success: true });
   } catch (error) { return res.status(500).json({ error: error.message }); }

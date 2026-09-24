@@ -303,9 +303,9 @@ function BookingFlow({ config }) {
   const canNext = () => {
     if (step === 0) {
       if (Object.keys(selectedServices).length === 0) return false;
-      for (const [svcId, optId] of Object.entries(selectedServices)) {
+      for (const [svcId, sel] of Object.entries(selectedServices)) {
         const svc = services.find(s => s.id === svcId);
-        const opt = svc?.options.find(o => o.id === optId);
+        const opt = svc?.options.find(o => o.id === sel.optId);
         if (opt?.priceType === "m2" && !(parseFloat(surfaces[svcId]) > 0)) return false;
         if (opt?.priceType === "hour" && !(parseFloat(surfaces[svcId]) > 0)) return false;
       }
@@ -323,15 +323,17 @@ function BookingFlow({ config }) {
   const [surfaces, setSurfaces] = useState({});
   const [bookedSlots, setBookedSlots] = useState([]);
   const [selectedServices, setSelectedServices] = useState({});
+  // selectedServices = { svcId: { optId: "xxx", qty: 1 } }
 
-  const servicesTotal = Object.entries(selectedServices).reduce((total, [svcId, optId]) => {
+  const servicesTotal = Object.entries(selectedServices).reduce((total, [svcId, sel]) => {
     const svc = services.find(s => s.id === svcId);
-    const opt = svc?.options.find(o => o.id === optId);
+    const opt = svc?.options.find(o => o.id === sel.optId);
     if (!opt) return total;
-    const price = opt.priceType === "m2" || opt.priceType === "hour"
+    const qty = sel.qty || 1;
+    const price = (opt.priceType === "m2" || opt.priceType === "hour")
       ? Number(opt.price) * (parseFloat(surfaces[svcId]) || 0)
       : Number(opt.price);
-    return total + price;
+    return total + price * qty;
   }, 0);
 
   // Charger les créneaux déjà réservés quand la date change
@@ -363,10 +365,11 @@ function BookingFlow({ config }) {
   const acompte = subtotal * (Number(company.acomptePercent) / 100);
 
   // Résumé des services sélectionnés
-  const getServicesLabel = () => Object.entries(selectedServices).map(([svcId, optId]) => {
+  const getServicesLabel = () => Object.entries(selectedServices).map(([svcId, sel]) => {
     const svc = services.find(s => s.id === svcId);
-    const opt = svc?.options.find(o => o.id === optId);
-    return `${svc?.name} — ${opt?.label}`;
+    const opt = svc?.options.find(o => o.id === sel.optId);
+    const qty = sel.qty || 1;
+    return `${svc?.name} — ${opt?.label}${qty > 1 ? ` × ${qty}` : ""}`;
   }).join(" + ");
 
   const handleRequestOnly = () => {
@@ -517,13 +520,12 @@ _Envoyé depuis le site de réservation CleanNet_`
   );
 
   // Calcul total toutes prestations
-  const totalDuration = Object.entries(selectedServices).reduce((total, [svcId, optId]) => {
+  const totalDuration = Object.entries(selectedServices).reduce((total, [svcId, sel]) => {
     const svc = services.find(s => s.id === svcId);
-    const opt = svc?.options.find(o => o.id === optId);
-    if (opt?.priceType === "hour") {
-      return total + (parseFloat(surfaces[svcId]) || 1) * 60;
-    }
-    return total + (Number(opt?.duration) || 60);
+    const opt = svc?.options.find(o => o.id === sel.optId);
+    const qty = sel.qty || 1;
+    if (opt?.priceType === "hour") return total + (parseFloat(surfaces[svcId]) || 1) * 60 * qty;
+    return total + (Number(opt?.duration) || 60) * qty;
   }, 0) + upsells.filter(u => (activeUpsells[u.id] || 0) > 0).reduce((total, u) => {
     return total + (Number(u.duration) || 0) * (activeUpsells[u.id] || 1);
   }, 0);
@@ -543,9 +545,10 @@ _Envoyé depuis le site de réservation CleanNet_`
             <p style={{ color: "#6B7280", fontSize: 14, margin: "0 0 18px" }}>Sélectionnez un ou plusieurs services</p>
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {services.map(s => {
-                const selectedOptId = selectedServices[s.id];
-                const isSelected = !!selectedOptId;
-                const selectedOpt = s.options.find(o => o.id === selectedOptId);
+                const sel = selectedServices[s.id];
+                const isSelected = !!sel;
+                const selectedOpt = s.options.find(o => o.id === sel?.optId);
+                const qty = sel?.qty || 1;
                 return (
                   <div key={s.id} style={{ border: `2px solid ${isSelected ? color : "#E5E7EB"}`, background: isSelected ? color + "08" : "#fff", borderRadius: 12, padding: "14px 16px" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: isSelected ? 12 : 0 }}>
@@ -558,27 +561,37 @@ _Envoyé depuis le site de réservation CleanNet_`
                         if (isSelected) {
                           setSelectedServices(prev => { const n = {...prev}; delete n[s.id]; return n; });
                         } else {
-                          // Sélectionner la première option par défaut
-                          setSelectedServices(prev => ({ ...prev, [s.id]: s.options[0].id }));
+                          setSelectedServices(prev => ({ ...prev, [s.id]: { optId: s.options[0].id, qty: 1 } }));
                         }
                       }} style={{ background: isSelected ? "#FEE2E2" : color, color: isSelected ? "#DC2626" : "#fff", border: "none", borderRadius: 8, padding: "6px 12px", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
                         {isSelected ? "✕ Retirer" : "+ Ajouter"}
                       </button>
                     </div>
-                    {/* Sélection de l'option si service sélectionné */}
                     {isSelected && (
                       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                         {s.options.map(opt => (
-                          <button key={opt.id} onClick={() => setSelectedServices(prev => ({ ...prev, [s.id]: opt.id }))}
-                            style={{ border: `1.5px solid ${selectedOptId === opt.id ? color : "#E5E7EB"}`, background: selectedOptId === opt.id ? color + "11" : "#F7F8FC", borderRadius: 8, padding: "10px 14px", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <button key={opt.id} onClick={() => setSelectedServices(prev => ({ ...prev, [s.id]: { optId: opt.id, qty: prev[s.id]?.qty || 1 } }))}
+                            style={{ border: `1.5px solid ${sel?.optId === opt.id ? color : "#E5E7EB"}`, background: sel?.optId === opt.id ? color + "11" : "#F7F8FC", borderRadius: 8, padding: "10px 14px", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                             <span style={{ fontWeight: 600, fontSize: 14 }}>{opt.label}</span>
                             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                               <span style={{ fontWeight: 800, color }}>{opt.priceType === "m2" ? `${fmt(opt.price)}/m²` : opt.priceType === "hour" ? `${fmt(opt.price)}/h` : fmt(opt.price)}</span>
                               <span style={{ fontSize: 12, color: "#9CA3AF" }}>({fmtDurationTotal(Number(opt.duration)||60)})</span>
-                              {selectedOptId === opt.id && <span style={{ background: color, color: "#fff", borderRadius: "50%", width: 18, height: 18, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 700 }}>✓</span>}
+                              {sel?.optId === opt.id && <span style={{ background: color, color: "#fff", borderRadius: "50%", width: 18, height: 18, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 700 }}>✓</span>}
                             </div>
                           </button>
                         ))}
+                        {/* Sélecteur de quantité */}
+                        {selectedOpt && (selectedOpt.priceType === "fixed" || !selectedOpt.priceType) && (
+                          <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", background: "#F7F8FC", borderRadius: 8 }}>
+                            <span style={{ fontSize: 13, fontWeight: 600, color: "#374151" }}>Quantité :</span>
+                            <button onClick={() => setSelectedServices(prev => ({ ...prev, [s.id]: { ...prev[s.id], qty: Math.max(1, (prev[s.id]?.qty || 1) - 1) } }))}
+                              style={{ width: 30, height: 30, borderRadius: "50%", border: "1.5px solid #E5E7EB", background: "#fff", fontSize: 18, cursor: "pointer", fontWeight: 700 }}>−</button>
+                            <span style={{ fontSize: 16, fontWeight: 800, minWidth: 24, textAlign: "center", color }}>{qty}</span>
+                            <button onClick={() => setSelectedServices(prev => ({ ...prev, [s.id]: { ...prev[s.id], qty: (prev[s.id]?.qty || 1) + 1 } }))}
+                              style={{ width: 30, height: 30, borderRadius: "50%", border: "none", background: color, fontSize: 18, cursor: "pointer", fontWeight: 700, color: "#fff" }}>+</button>
+                            {qty > 1 && <span style={{ fontSize: 13, color, fontWeight: 700 }}>{qty} × {fmt(selectedOpt.price)} = {fmt(Number(selectedOpt.price) * qty)}</span>}
+                          </div>
+                        )}
                         {/* Champ surface si m² */}
                         {selectedOpt?.priceType === "m2" && (
                           <div style={{ background: "#EEF3FF", border: `1.5px solid ${color}`, borderRadius: 10, padding: "12px 14px", marginTop: 4 }}>
@@ -623,13 +636,14 @@ _Envoyé depuis le site de réservation CleanNet_`
             {Object.keys(selectedServices).length > 0 && (
               <div style={{ marginTop: 16, background: "#EEF3FF", border: `1.5px solid ${color}`, borderRadius: 12, padding: "14px 18px" }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color, marginBottom: 8 }}>📋 Récapitulatif de votre sélection</div>
-                {Object.entries(selectedServices).map(([svcId, optId]) => {
+                {Object.entries(selectedServices).map(([svcId, sel]) => {
                   const svc = services.find(s => s.id === svcId);
-                  const opt = svc?.options.find(o => o.id === optId);
-                  const svcPrice = ["m2","hour"].includes(opt?.priceType) ? Number(opt.price) * (parseFloat(surfaces[svcId]) || 0) : Number(opt?.price || 0);
+                  const opt = svc?.options.find(o => o.id === sel?.optId);
+                  const qty = sel?.qty || 1;
+                  const svcPrice = (["m2","hour"].includes(opt?.priceType) ? Number(opt.price) * (parseFloat(surfaces[svcId]) || 0) : Number(opt?.price || 0)) * qty;
                   return (
                     <div key={svcId} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "3px 0" }}>
-                      <span>{svc?.icon} {svc?.name} — {opt?.label}</span>
+                      <span>{svc?.icon} {svc?.name} — {opt?.label}{qty > 1 ? ` × ${qty}` : ""}</span>
                       <span style={{ fontWeight: 700, color }}>{fmt(svcPrice)}</span>
                     </div>
                   );
@@ -795,7 +809,7 @@ _Envoyé depuis le site de réservation CleanNet_`
                 const opt = svc?.options.find(o => o.id === optId);
                 const price = ["m2","hour"].includes(opt?.priceType) ? Number(opt.price) * (parseFloat(surfaces[svcId]) || 0) : Number(opt?.price || 0);
                 return (
-                  <Row key={svcId} label={`${svc?.icon} ${svc?.name} — ${opt?.label}${opt?.priceType === "m2" ? ` (${surfaces[svcId]}m²)` : opt?.priceType === "hour" ? ` (${surfaces[svcId]}h)` : ""}`} val={fmt(price)} />
+                  <Row key={svcId} label={`${svc?.icon} ${svc?.name} — ${opt?.label}${qty > 1 ? ` × ${qty}` : ""}${opt?.priceType === "m2" ? ` (${surfaces[svcId]}m²)` : opt?.priceType === "hour" ? ` (${surfaces[svcId]}h)` : ""}`} val={fmt(price)} />
                 );
               })}
               {upsells.filter(u => (activeUpsells[u.id] || 0) > 0).map(u => (
