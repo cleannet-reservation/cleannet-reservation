@@ -804,10 +804,11 @@ _Envoyé depuis le site de réservation CleanNet_`
           <>
             <h2 style={{ fontSize: 20, fontWeight: 800, margin: "0 0 16px" }}>Récapitulatif</h2>
             <div style={recapCard}>
-              {Object.entries(selectedServices).map(([svcId, optId]) => {
+              {Object.entries(selectedServices).map(([svcId, sel]) => {
                 const svc = services.find(s => s.id === svcId);
-                const opt = svc?.options.find(o => o.id === optId);
-                const price = ["m2","hour"].includes(opt?.priceType) ? Number(opt.price) * (parseFloat(surfaces[svcId]) || 0) : Number(opt?.price || 0);
+                const opt = svc?.options.find(o => o.id === sel?.optId);
+                const qty = sel?.qty || 1;
+                const price = (["m2","hour"].includes(opt?.priceType) ? Number(opt.price) * (parseFloat(surfaces[svcId]) || 0) : Number(opt?.price || 0)) * qty;
                 return (
                   <Row key={svcId} label={`${svc?.icon} ${svc?.name} — ${opt?.label}${qty > 1 ? ` × ${qty}` : ""}${opt?.priceType === "m2" ? ` (${surfaces[svcId]}m²)` : opt?.priceType === "hour" ? ` (${surfaces[svcId]}h)` : ""}`} val={fmt(price)} />
                 );
