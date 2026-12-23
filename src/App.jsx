@@ -464,7 +464,7 @@ _Envoyé depuis le site de réservation CleanNet_`
       sessionStorage.setItem("cleannet_booking", JSON.stringify({
         prenom: form.prenom, nom: form.nom, email: form.email,
         telephone: form.telephone, adresse: form.adresse,
-        service: service.name, option: option.label,
+        service: getServicesLabel(), option: "",
         date: form.date, creneau: `${form.timeSlot} → ${form.timeSlotEnd}`,
         total: fmt(subtotal), acompte: fmt(acompte),
         message: form.message || "",
@@ -477,10 +477,10 @@ _Envoyé depuis le site de réservation CleanNet_`
           amount: Math.round(acompte * 100),
           currency: "eur",
           customerEmail: form.email,
-          description: `Acompte ${company.acomptePercent}% — ${service.name} (${option.label}) — ${form.date} ${form.timeSlot}`,
+          description: `Acompte ${company.acomptePercent}% — ${getServicesLabel()} — ${form.date} ${form.timeSlot}`,
           metadata: {
             prenom: form.prenom, nom: form.nom, telephone: form.telephone,
-            adresse: form.adresse, service: service.name, option: option.label,
+            adresse: form.adresse, service: getServicesLabel(), option: "",
             date: form.date, creneau: `${form.timeSlot} → ${form.timeSlotEnd}`,
             total_estime: subtotal.toFixed(2), acompte: acompte.toFixed(2),
           },
@@ -926,7 +926,7 @@ _Envoyé depuis le site de réservation CleanNet_`
 📧 *Email :* ${form.email}
 📍 *Adresse :* ${form.adresse}
 
-🧹 *Service :* ${service.name} — ${option.label}
+🧹 *Services :* ${getServicesLabel()}
 📅 *Date :* ${form.date}
 🕐 *Créneau :* ${form.timeSlot} → ${form.timeSlotEnd}
 💶 *Total estimé :* ${fmt(subtotal)}
