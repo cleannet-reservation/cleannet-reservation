@@ -4,10 +4,16 @@
 // - Une demande "sans acompte" est enregistrée par le site avec
 //   statut = "attente", acompte = "0", source = "site".
 // - Un acompte payé crée une réservation statut = "confirme".
-// - Ce cron (voir vercel.json) tourne 3 fois par jour en journée,
-//   jamais la nuit, et relance UNE seule fois les demandes en attente
-//   vieilles d'au moins 3 heures (et de moins de 48 heures, pour ne pas
-//   relancer de vieilles demandes), dont l'intervention est encore à venir.
+// - Ce cron (voir vercel.json) tourne UNE seule fois par jour, à
+//   12 h UTC, soit 13 h en hiver et 14 h en été à Paris (limite du
+//   plan Vercel Hobby : un passage par jour maximum par cron), jamais
+//   la nuit. Il relance UNE seule fois les demandes en attente vieilles
+//   d'au moins 3 heures (et de moins de 72 heures, pour ne pas
+//   relancer de vieilles demandes), dont l'intervention est encore à
+//   venir. En pratique, avec un passage quotidien, la relance part
+//   entre 3 et environ 27 heures après la demande ; la borne de 72 h
+//   évite qu'une demande soit manquée si un passage quotidien est
+//   retardé ou manqué.
 // - La relance envoyée est notée dans le champ "note" existant de la
 //   réservation ("[Relance acompte envoyée le ...]"), visible dans
 //   l'admin, ce qui empêche tout doublon sans nouveau champ en base.
@@ -21,7 +27,7 @@
 import { lienAcompte } from "./_lien-acompte.js";
 
 const DELAI_MIN_HEURES = 3;   // attendre au moins 3 h après la demande
-const AGE_MAX_HEURES = 48;    // ne pas relancer une demande de plus de 48 h
+const AGE_MAX_HEURES = 72;    // ne pas relancer une demande de plus de 72 h (passage quotidien)
 const MARQUEUR = "[Relance acompte envoyée";
 const TELEPHONE = "06 12 92 20 48";
 
