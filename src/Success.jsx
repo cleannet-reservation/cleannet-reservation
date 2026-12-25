@@ -7,6 +7,33 @@ export default function Success() {
   const [status, setStatus] = useState("sending");
 
   useEffect(() => {
+    // Retour du lien de relance : le serveur vérifie le paiement Stripe,
+    // passe la demande existante en confirmé et envoie la confirmation.
+    // On ne crée donc pas de deuxième réservation dans ce cas.
+    const params = new URLSearchParams(window.location.search);
+    const reservationId = params.get("reservation_id") || "";
+    const sessionId = params.get("session_id") || "";
+    if (reservationId && sessionId) {
+      sessionStorage.removeItem("cleannet_booking");
+      fetch("/api/payer-acompte", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: reservationId,
+          token: params.get("token") || "",
+          session_id: sessionId,
+        }),
+      })
+        .then(async (r) => {
+          const data = await r.json().catch(() => ({}));
+          if (r.ok && data.booking) setBooking(data.booking);
+          else setBooking({ prenom: "", acompte: "", deplacement: data.message || data.error || "" });
+        })
+        .catch(() => setBooking({ prenom: "", acompte: "", deplacement: "" }))
+        .finally(() => setStatus("done"));
+      return;
+    }
+
     const raw = sessionStorage.getItem("cleannet_booking");
     if (!raw) { setStatus("done"); return; }
 
