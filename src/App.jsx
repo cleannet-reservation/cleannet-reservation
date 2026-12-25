@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { calculerDeplacement } from "./deplacement.js";
 
 // ─── STORAGE KEY ──────────────────────────────────────────────────────────────
 const STORAGE_KEY = "cleannet_config";
@@ -322,6 +323,11 @@ function BookingFlow({ config }) {
   const [surface, setSurface] = useState("");
   const [surfaces, setSurfaces] = useState({});
   const [bookedSlots, setBookedSlots] = useState([]);
+  // Frais de déplacement : gratuit Antibes/Juan-les-Pins/Golfe-Juan/Vallauris/Biot,
+  // sinon 1 €/km depuis Antibes (voir src/deplacement.js).
+  const [deplacement, setDeplacement] = useState({ statut: "inconnu", frais: 0, km: null, commune: "", codePostal: "", libelle: "Frais de déplacement à confirmer" });
+  const [deplacementLoading, setDeplacementLoading] = useState(false);
+  const deplacementAdresseRef = useRef("");
   const [selectedServices, setSelectedServices] = useState({});
   // selectedServices = { svcId: { optId: "xxx", qty: 1 } }
 
@@ -359,9 +365,40 @@ function BookingFlow({ config }) {
       .catch(() => {});
   }, [form.date]);
 
+  // Recalcule les frais de déplacement quand l'adresse change (avec petite pause).
+  useEffect(() => {
+    const adresse = (form.adresse || "").trim();
+    if (adresse.length < 5) {
+      deplacementAdresseRef.current = "";
+      setDeplacement({ statut: "inconnu", frais: 0, km: null, commune: "", codePostal: "", libelle: "Frais de déplacement à confirmer" });
+      return;
+    }
+    let annule = false;
+    setDeplacementLoading(true);
+    const timer = setTimeout(async () => {
+      const res = await calculerDeplacement(adresse);
+      if (annule) return;
+      deplacementAdresseRef.current = adresse;
+      setDeplacement(res);
+      setDeplacementLoading(false);
+    }, 700);
+    return () => { annule = true; clearTimeout(timer); };
+  }, [form.adresse]);
+
+  // Version fraîche pour les boutons payer / envoyer : jamais de total périmé.
+  const deplacementFrais = async () => {
+    const adresse = (form.adresse || "").trim();
+    if (adresse && adresse === deplacementAdresseRef.current && !deplacementLoading) return deplacement;
+    const res = await calculerDeplacement(adresse);
+    deplacementAdresseRef.current = adresse;
+    setDeplacement(res);
+    return res;
+  };
+
   const optionPrice = 0; // Non utilisé - remplacé par servicesTotal
   const upsellTotal = upsells.filter(u => (activeUpsells[u.id] || 0) > 0).reduce((s, u) => s + Number(u.price) * (activeUpsells[u.id] || 0), 0);
-  const subtotal = servicesTotal + upsellTotal;
+  const prestationsTotal = servicesTotal + upsellTotal;
+  const subtotal = prestationsTotal + (deplacement.frais || 0);
   const acompte = subtotal * (Number(company.acomptePercent) / 100);
 
   // Résumé des services sélectionnés
@@ -372,8 +409,10 @@ function BookingFlow({ config }) {
     return `${svc?.name} — ${opt?.label}${qty > 1 ? ` × ${qty}` : ""}`;
   }).join(" + ");
 
-  const handleRequestOnly = () => {
+  const handleRequestOnly = async () => {
     const servicesLabel = getServicesLabel();
+    const dep = await deplacementFrais();
+    const totalAvecDeplacement = prestationsTotal + (dep.frais || 0);
     // Sauvegarder dans le pipeline via API
     fetch("/api/pipeline", {
       method: "POST",
@@ -382,11 +421,11 @@ function BookingFlow({ config }) {
         id: uid(),
         client: `${form.prenom} ${form.nom}`,
         service: servicesLabel,
-        montant: subtotal,
+        montant: totalAvecDeplacement,
         stage: "contact",
         date_creation: new Date().toISOString().slice(0, 10),
         date_relance: form.date,
-        notes: `📅 ${form.date} ${form.timeSlot}→${form.timeSlotEnd} | 📍 ${form.adresse}${form.message ? ` | 💬 ${form.message}` : ""}`,
+        notes: `🚗 ${dep.libelle} | 📅 ${form.date} ${form.timeSlot}→${form.timeSlotEnd} | 📍 ${form.adresse}${form.message ? ` | 💬 ${form.message}` : ""}`,
         priorite: "normale",
         telephone: form.telephone,
         email: form.email,
@@ -402,7 +441,7 @@ function BookingFlow({ config }) {
         telephone: form.telephone, adresse: form.adresse,
         service: servicesLabel, option: "",
         date: form.date, creneau: `${form.timeSlot} → ${form.timeSlotEnd}`,
-        total: String(subtotal.toFixed(2)), acompte: "0",
+        total: String(totalAvecDeplacement.toFixed(2)), acompte: "0",
         statut: "attente", source: "site",
       }),
     }).catch(() => {});
@@ -430,7 +469,7 @@ function BookingFlow({ config }) {
         adresse: form.adresse,
         service: servicesLabel, option: "",
         date: form.date, creneau: `${form.timeSlot} → ${form.timeSlotEnd}`,
-        total: fmt(subtotal), acompte: "0",
+        total: fmt(totalAvecDeplacement), acompte: "0", deplacement: dep.libelle,
         statut: "attente", smsOnly: true,
       }),
     }).catch(() => {});
@@ -446,7 +485,7 @@ function BookingFlow({ config }) {
 🧹 *Services :* ${servicesLabel}
 📅 *Date :* ${form.date}
 🕐 *Créneau :* ${form.timeSlot} → ${form.timeSlotEnd}
-💶 *Total estimé :* ${fmt(subtotal)}
+🚗 *Déplacement :* ${dep.libelle}\n💶 *Total estimé :* ${fmt(totalAvecDeplacement)}
 💳 *Mode :* Sans acompte
 ${form.message ? `📝 *Note :* ${form.message}` : ""}
 
@@ -460,13 +499,18 @@ _Envoyé depuis le site de réservation CleanNet_`
     setPaying(true);
     setPayError(null);
     try {
+      // Frais de déplacement recalculés à l'instant, inclus dans le total
+      // et donc dans l'acompte Stripe (même pourcentage que les prestations).
+      const dep = await deplacementFrais();
+      const totalAvecDeplacement = prestationsTotal + (dep.frais || 0);
+      const acompteAvecDeplacement = totalAvecDeplacement * (Number(company.acomptePercent) / 100);
       // Save booking data to sessionStorage so success page can send confirmation email
       sessionStorage.setItem("cleannet_booking", JSON.stringify({
         prenom: form.prenom, nom: form.nom, email: form.email,
         telephone: form.telephone, adresse: form.adresse,
         service: getServicesLabel(), option: "",
         date: form.date, creneau: `${form.timeSlot} → ${form.timeSlotEnd}`,
-        total: fmt(subtotal), acompte: fmt(acompte),
+        total: fmt(totalAvecDeplacement), acompte: fmt(acompteAvecDeplacement), deplacement: dep.libelle,
         message: form.message || "",
       }));
 
@@ -474,7 +518,7 @@ _Envoyé depuis le site de réservation CleanNet_`
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          amount: Math.round(acompte * 100),
+          amount: Math.round(acompteAvecDeplacement * 100),
           currency: "eur",
           customerEmail: form.email,
           description: `Acompte ${company.acomptePercent}% — ${getServicesLabel()} — ${form.date} ${form.timeSlot}`,
@@ -482,7 +526,8 @@ _Envoyé depuis le site de réservation CleanNet_`
             prenom: form.prenom, nom: form.nom, telephone: form.telephone,
             adresse: form.adresse, service: getServicesLabel(), option: "",
             date: form.date, creneau: `${form.timeSlot} → ${form.timeSlotEnd}`,
-            total_estime: subtotal.toFixed(2), acompte: acompte.toFixed(2),
+            total_estime: totalAvecDeplacement.toFixed(2), acompte: acompteAvecDeplacement.toFixed(2),
+            frais_deplacement: String(dep.frais || 0), distance_km: dep.km ? String(dep.km) : "", commune: dep.commune || "",
           },
         }),
       });
@@ -713,7 +758,7 @@ _Envoyé depuis le site de réservation CleanNet_`
                 { id: "nom", label: "Nom", type: "text", ph: "Dupont" },
                 { id: "email", label: "Email", type: "email", ph: "marie@exemple.fr", full: true },
                 { id: "telephone", label: "Téléphone", type: "tel", ph: "06 12 34 56 78" },
-                { id: "adresse", label: "Adresse d'intervention", type: "text", ph: "12 rue des Fleurs, Nice", full: true },
+                { id: "adresse", label: "Adresse d'intervention", type: "text", ph: "12 rue des Fleurs, 06400 Cannes", full: true },
               ].map(f => (
                 <div key={f.id} style={{ gridColumn: f.full ? "1 / -1" : undefined, display: "flex", flexDirection: "column", gap: 4 }}>
                   <label style={{ fontSize: 13, fontWeight: 600 }}>{f.label}</label>
@@ -721,6 +766,14 @@ _Envoyé depuis le site de réservation CleanNet_`
                     value={form[f.id] || ""} onChange={e => setForm(p => ({ ...p, [f.id]: e.target.value }))} />
                 </div>
               ))}
+
+              <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#6B7280", lineHeight: 1.5 }}>
+                🚗 Déplacement offert à Antibes, Juan-les-Pins, Golfe-Juan, Vallauris et Biot.
+                Au-delà : 1 € par km depuis Antibes, ajouté au total avant paiement.
+                {form.adresse && form.adresse.trim().length >= 5 && (
+                  <><br /><strong style={{ color: "#374151" }}>{deplacementLoading ? "Calcul du déplacement…" : deplacement.libelle}</strong></>
+                )}
+              </div>
 
               {/* Smart Calendar */}
               <div style={{ gridColumn: "1 / -1" }}>
@@ -818,7 +871,14 @@ _Envoyé depuis le site de réservation CleanNet_`
               ))}
               <div style={{ height: 1, background: "#E5E7EB", margin: "8px 0" }} />
               <Row label="⏱️ Durée totale" val={`${Math.floor(totalDuration/60)}h${totalDuration%60>0?String(totalDuration%60).padStart(2,"0")+"min":""}`} />
+              <Row label="Sous-total prestations" val={fmt(prestationsTotal)} />
+              <Row label="🚗 Déplacement" val={deplacementLoading ? "Calcul en cours…" : deplacement.statut === "gratuit" ? "Déplacement offert" : deplacement.statut === "payant" ? `${fmt(deplacement.frais)} (${deplacement.km} km depuis Antibes)` : "À confirmer"} />
               <Row label="Total estimé" val={fmt(subtotal)} bold />
+              {deplacement.statut === "inconnu" && !deplacementLoading && (
+                <p style={{ fontSize: 12, color: "#92400E", margin: "6px 0 0", lineHeight: 1.5 }}>
+                  Adresse non reconnue : les frais de déplacement seront confirmés par CleanNet avant l'intervention (1 €/km hors Antibes, Juan-les-Pins, Golfe-Juan, Vallauris et Biot).
+                </p>
+              )}
             </div>
             <div style={recapCard}>
               <p style={{ fontSize: 12, fontWeight: 700, color: "#9CA3AF", textTransform: "uppercase", letterSpacing: "0.5px", margin: "0 0 10px" }}>Détails</p>
@@ -886,18 +946,18 @@ _Envoyé depuis le site de réservation CleanNet_`
                         ⚠️ {payError}
                       </div>
                     )}
-                    <button onClick={handlePay} disabled={paying}
+                    <button onClick={handlePay} disabled={paying || deplacementLoading}
                       style={{ width: "100%", background: paying ? "#9CA3AF" : color, color: "#fff", border: "none", borderRadius: 10, padding: 16, fontSize: 15, fontWeight: 800, cursor: paying ? "not-allowed" : "pointer" }}>
-                      {paying ? "⏳ Redirection vers Stripe..." : `Payer l'acompte — ${fmt(acompte)}`}
+                      {paying ? "⏳ Redirection vers Stripe..." : deplacementLoading ? "Calcul du déplacement…" : `Payer l'acompte — ${fmt(acompte)}`}
                     </button>
                     <p style={{ textAlign: "center", fontSize: 12, color: "#9CA3AF", marginTop: 10 }}>🔐 Paiement sécurisé via Stripe · SSL</p>
                   </>
                 )}
 
                 {payMode === "sans" && (
-                  <button onClick={handleRequestOnly}
-                    style={{ width: "100%", background: "#25D366", color: "#fff", border: "none", borderRadius: 10, padding: 16, fontSize: 15, fontWeight: 800, cursor: "pointer" }}>
-                    📲 Envoyer ma réservation sur WhatsApp →
+                  <button onClick={handleRequestOnly} disabled={deplacementLoading}
+                    style={{ width: "100%", background: deplacementLoading ? "#9CA3AF" : "#25D366", color: "#fff", border: "none", borderRadius: 10, padding: 16, fontSize: 15, fontWeight: 800, cursor: "pointer" }}>
+                    {deplacementLoading ? "Calcul du déplacement…" : "📲 Envoyer ma réservation sur WhatsApp →"}
                   </button>
                 )}
               </>
@@ -929,7 +989,7 @@ _Envoyé depuis le site de réservation CleanNet_`
 🧹 *Services :* ${getServicesLabel()}
 📅 *Date :* ${form.date}
 🕐 *Créneau :* ${form.timeSlot} → ${form.timeSlotEnd}
-💶 *Total estimé :* ${fmt(subtotal)}
+🚗 *Déplacement :* ${deplacement.libelle}\n💶 *Total estimé :* ${fmt(subtotal)}
 💳 *Mode :* Sans acompte
 ${form.message ? `📝 *Note :* ${form.message}` : ""}
 

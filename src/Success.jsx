@@ -26,7 +26,7 @@ export default function Success() {
         stage: "gagne",
         date_creation: new Date().toISOString().slice(0,10),
         date_relance: data.date,
-        notes: `✅ Acompte payé: ${data.acompte} | 📅 ${data.date} ${data.creneau} | 📍 ${data.adresse}`,
+        notes: `✅ Acompte payé: ${data.acompte} | 🚗 ${data.deplacement || "Déplacement non précisé"} | 📅 ${data.date} ${data.creneau} | 📍 ${data.adresse}`,
         priorite: "haute",
         telephone: data.telephone,
         email: data.email,
@@ -59,6 +59,20 @@ export default function Success() {
       }),
     }).catch(() => {});
 
+    // E-mails de confirmation (Michael + client) et SMS client :
+    // cet appel manquait, la page de succès ne prévenait personne par e-mail.
+    fetch("/api/send-confirmation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prenom: data.prenom, nom: data.nom, email: data.email,
+        telephone: data.telephone, adresse: data.adresse,
+        service: data.service, option: data.option || "",
+        date: data.date, creneau: data.creneau,
+        total: data.total, acompte: data.acompte, deplacement: data.deplacement || "",
+      }),
+    }).catch(() => {});
+
     setStatus("done");
   }, []);
 
@@ -75,6 +89,7 @@ export default function Success() {
 🧹 *Service :* ${booking.service} — ${booking.option}
 📅 *Date :* ${booking.date}
 🕐 *Créneau :* ${booking.creneau}
+🚗 *Déplacement :* ${booking.deplacement || "Non précisé"}
 💶 *Total estimé :* ${booking.total}
 💳 *Acompte encaissé :* ${booking.acompte}
 
@@ -103,6 +118,7 @@ _Paiement confirmé via Stripe_`
 
             <div style={{ background: "#F0FDF4", border: "1.5px solid #059669", borderRadius: 10, padding: "14px 20px", marginBottom: 20, fontSize: 14, color: "#059669", fontWeight: 600 }}>
               🔒 Acompte de {booking?.acompte} encaissé avec succès
+              {booking?.deplacement && <><br />🚗 {booking.deplacement}</>}
             </div>
 
             {/* WhatsApp button */}
